@@ -881,8 +881,31 @@ class App:
 
                 refds = row[self._index['reference designator']]
                 if not refds:
+                    print('no loaded parts')
                     continue
                 print('row contains loaded parts')
+
+                # Split reference designators
+                refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
+
+                # Removing duplicate reference designators
+                print('removing duplicate reference designators...')
+                found_duplicates = False
+                for face in sml_components:
+                    for group in sml_components[face]:
+                        for sml_row in sml_components[face][group]:
+                            for refd in sml_row['ref']:
+                                if refd in refds_list:
+                                    print(f"removing duplicate reference designator '{refd}'")
+                                    refds_list.remove(refd)
+                                    found_duplicates = True
+                if found_duplicates:
+                    print('finished removing duplicate reference designators')
+                else:
+                    print('no duplicates')
+                if len(refds_list) == 0:
+                    print('no new parts')
+                    continue
 
                 # Determine package type: pth or smd
                 pkgtype = self._determine_pkgtype(header, row, con, cur)
@@ -891,7 +914,6 @@ class App:
                     continue
 
                 # Determine faces
-                refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
                 faces = self._determine_faces(refds_list) if pkgtype else [
                     None for refd in refds_list]
 
@@ -928,12 +950,12 @@ class App:
                             print(f"grouping with '{Fore.YELLOW}{group}{Fore.RESET}'")
                             break
 
+                pn = row[self._index['part number']]
                 for face in ['top', 'bot']:
                     if len(refds_per_face[face]) == 0:
                         continue
                     if group not in sml_components[face]:
                         sml_components[face][group] = []
-                    pn = row[self._index['part number']]
                     sml_components[face][group].append(
                         {
                             'pn': pn,
