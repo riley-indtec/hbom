@@ -51,7 +51,7 @@ def typstify(msg):
     return msg
 
 
-def hbom_template(path, datestr, columns, pre_header, refd_col, highlight_colors):
+def hbom_template(path, datestr, columns, pre_header_num, refd_col, highlight_colors):
     highlight_styling = ''
     for tag, color in highlight_colors.items():
         highlight_styling += f'#show <{tag}>: it => highlight(fill: {color}, it)\n\n'
@@ -98,8 +98,8 @@ def hbom_template(path, datestr, columns, pre_header, refd_col, highlight_colors
 #table(
   table.header(
 '''.format(
-        os.path.basename(path), datestr, os.path.abspath(path), columns, refd_col, pre_header,
-        pre_header, pre_header, pre_header, highlight_styling)
+        os.path.basename(path), datestr, os.path.abspath(path), columns, refd_col, pre_header_num,
+        pre_header_num, pre_header_num, pre_header_num, highlight_styling)
 
 
 def sml_template(path, datestr, pca_model, pca_pn):
@@ -206,20 +206,39 @@ def sml_template(path, datestr, pca_model, pca_pn):
         typstify(pca_pn))
 
 
-# App object
-class App:
-    def __init__(self, bom_path, pick_path, output_path, pre_header, skip_prompts, sml_mode):
+# BOM Generator parent object
+# contains methods for file interaction and the CLI
+class BOMGenerator:
+    def __init__(self, bom_path, pick_path, output_path, pre_header_num, skip_prompts):
         self._bom_path = bom_path
         self._pick_path = pick_path
         self._output_path = output_path
-        self._pre_header = pre_header
-        self._sml_mode = sml_mode
         self._skip_prompts = skip_prompts
 
-        self._settings = _default_settings.copy()
-        self._index = {}  # for column indices
+        self._settings = self.__settings_init(_settings_path)
+        self._db = self.__database_init()
 
-    def settings_init(self, settings_path):
+        # Check if files exist
+        files_exist = True
+        if not os.path.isfile(self._bom_path):
+            print(f"{Fore.RED}BOM file '{self._bom_path}' not found{Fore.RESET}")
+            files_exist = False
+        if self._pick_path:
+            if not os.path.isfile(self._pick_path):
+                print(f"{Fore.RED}pick and place file '{self._pick_path}' not found{Fore.RESET}")
+                files_exist = False
+        if not files_exist:
+            self._close()
+
+        self._pretable, self._header, self._table = self.__read_bom(pre_header_num)
+        self._index = {}  # for column indices
+        self._required_cols = []
+
+        self._current_row = None
+
+    def __settings_init(self, settings_path):
+        settings = _default_settings.copy()
+
         # Create a new settings file if it doesn't exist
         if not os.path.isfile(settings_path):
             print(f"creating new settings file '{Fore.CYAN}{settings_path}{Fore.RESET}'")
@@ -227,7 +246,7 @@ class App:
             if dir:
                 os.makedirs(dir, exist_ok=True)
             with open(settings_path, 'w') as f:
-                json.dump(self._settings, f, indent=4 * ' ')
+                json.dump(settings, f, indent=4 * ' ')
 
         # Otherwise, retrieve existing settings
         else:
@@ -246,17 +265,18 @@ class App:
                             dict_update(old[key], new[key])
                         else:
                             old[key] = new[key]
-                dict_update(self._settings, local_settings)
+                dict_update(settings, local_settings)
 
-    def database_init(self):
+        return settings
+
+    def __database_init(self):
         # Connect to database
         print(f"connecting to database '{Fore.CYAN}{self._settings['dbpath']}{Fore.RESET}'")
-        con = sqlite3.connect(self._settings['dbpath'])
-        cur = con.cursor()
+        db = sqlite3.connect(self._settings['dbpath'])
 
         # Create pkgmem table
         try:
-            cur.execute('''
+            db.execute('''
                 CREATE TABLE pkgmem (
                     id TEXT NOT NULL UNIQUE,
                     desc TEXT,
@@ -269,7 +289,7 @@ class App:
 
         # Create feedmem table
         try:
-            cur.execute('''
+            db.execute('''
                 CREATE TABLE feedmem (
                     pkg TEXT UNIQUE,
                     id TEXT UNIQUE,
@@ -279,10 +299,35 @@ class App:
         except sqlite3.OperationalError:
             pass
 
-        con.close()
+        return db
 
-    def close(self):
+    def __read_bom(self, pre_header_num):
+        pretable = []
+        header = []
+        table = []
+
+        print(f"reading '{Fore.CYAN}{self._bom_path}{Fore.RESET}'...")
+        with open(self._bom_path, 'r') as bom_file:
+            bom_reader = csv.reader(bom_file)
+            for i, row in enumerate(bom_reader):
+                # Pretable
+                if i < pre_header_num:
+                    pretable.append(row)
+
+                # Header
+                elif i == pre_header_num:
+                    header = row
+
+                # Rest of the table
+                else:
+                    table.append(row)
+        print(f"finished reading '{Fore.CYAN}{self._bom_path}{Fore.RESET}'")
+
+        return pretable, header, table
+
+    def _close(self):
         print('exit')
+        self._db.close()
         sys.exit()
 
     def _bool_prompt(self, prompt, optional=False):
@@ -292,7 +337,7 @@ class App:
                 Fore.GREEN, Fore.RESET,
                 " ('none' to skip)" if optional else ''))
             if ans.lower() in ['q', 'quit']:
-                self.close()
+                self._close()
             if optional and ans.lower() in ['', 'none']:
                 return None
             if ans.lower() in ['y', 'yes']:
@@ -308,7 +353,7 @@ class App:
                 Fore.GREEN, n - 1, Fore.RESET,
                 " ('none' to skip)" if optional else ''))
             if ans.lower() in ['q', 'quit']:
-                self.close()
+                self._close()
             if optional and ans.lower() in ['', 'none']:
                 return None
             try:
@@ -327,7 +372,7 @@ class App:
                 Fore.GREEN, options, Fore.RESET,
                 " ('none' to skip)" if optional else ''))
             if ans.lower() in ['q', 'quit']:
-                self.close()
+                self._close()
             if optional and ans.lower() in ['', 'none']:
                 return None
             if ans.lower() in options:
@@ -339,39 +384,16 @@ class App:
             prompt,
             " ('none' to skip)" if optional else ''))
         if ans.lower() in ['q', 'quit']:
-            self.close()
+            self._close()
         if optional and ans.lower() in ['', 'none']:
             return None
         return ans
 
-    def _read_bom(self):
-        pretable = []
-        header = None
-        table = []
-        print(f"reading '{Fore.CYAN}{self._bom_path}{Fore.RESET}'...")
-        with open(self._bom_path, 'r') as bom_file:
-            bom_reader = csv.reader(bom_file)
-            for i, row in enumerate(bom_reader):
-                # Pretable
-                if i < self._pre_header:
-                    pretable.append(row)
-
-                # Header
-                elif i == self._pre_header:
-                    header = row
-
-                # Rest of the table
-                else:
-                    table.append(row)
-
-        print(f"finished reading '{Fore.CYAN}{self._bom_path}{Fore.RESET}'")
-        return pretable, header, table
-
-    def _index_columns(self, header, keys):
+    def _index_columns(self, keys):
         print('selecting columns...')
 
         # Automatically locate columns using header names
-        for j, name in enumerate(header):
+        for j, name in enumerate(self._header):
             patterns = self._settings['headerpatterns']
             for key in keys:
                 if key in patterns:
@@ -382,16 +404,21 @@ class App:
 
         # Manually select any required columns not already found
         for key in keys:
-            if key not in self._index:
-                print(f"couldn't find the {key} column")
-                for j, name in enumerate(header):
-                    print(f'{Fore.GREEN}{j}{Fore.RESET}: [{Fore.YELLOW}{name}{Fore.RESET}]')
-                self._index[key] = self._num_prompt(f'Select the {key} column', len(header))
-                print(f'selected [{Fore.YELLOW}{header[self._index[key]]}{Fore.RESET}]')
+            if key in self._index:
+                continue
+            print(f"couldn't find the {key} column")
+            for j, name in enumerate(self._header):
+                print(f'{Fore.GREEN}{j}{Fore.RESET}: [{Fore.YELLOW}{name}{Fore.RESET}]')
+            self._index[key] = self._num_prompt(f'Select the {key} column', len(self._header))
+            print(f'selected [{Fore.YELLOW}{self._header[self._index[key]]}{Fore.RESET}]')
 
         print('finished selecting columns')
 
-    def _determine_pkgtype(self, header, row, con, cur):
+    def _print_row(self, row):
+        for key, value in zip(self._header, row):
+            print(f'[{key}]: {Fore.YELLOW}{value}{Fore.RESET}')
+
+    def _determine_pkgtype(self, row):
         print('determining package type...')
         pid = row[self._index['product identifier']]
         desc = row[self._index['description']]
@@ -408,7 +435,7 @@ class App:
 
         # Next, try the database
         if pid:
-            result = cur.execute('''
+            result = self._db.execute('''
                 SELECT pkgtype
                 FROM pkgmem
                 WHERE id = '{}' AND pkgtype IS NOT NULL
@@ -423,8 +450,7 @@ class App:
         # Lastly, prompt the user
         pkgtype = None
         print('unable to determine package type for the following:')
-        for key, value in zip(header, row):
-            print(f'[{key}]: {Fore.YELLOW}{value}{Fore.RESET}')
+        self._print_row(row)
         if not self._skip_prompts:
             pkgtype = self._options_prompt(
                 'Give a package type',
@@ -437,6 +463,7 @@ class App:
                     Fore.YELLOW + pid + Fore.RESET,
                     Fore.YELLOW + pkgtype + Fore.RESET)
                 if self._bool_prompt(prompt):
+                    cur = self._db_cursor()
                     try:
                         cur.execute('''
                             INSERT INTO pkgmem (id, desc, pkgtype)
@@ -448,14 +475,14 @@ class App:
                             SET pkgtype = '{}'
                             WHERE id = '{}'
                             '''.format(pkgtype, pid))
-                    con.commit()
+                    self._db.commit()
                     print("saved '{}' | '{}' as {} to database".format(
                         Fore.YELLOW + pid + Fore.RESET,
                         Fore.YELLOW + desc + Fore.RESET,
                         Fore.YELLOW + pkgtype + Fore.RESET))
         return pkgtype
 
-    def _determine_pkg(self, header, row, con, cur):
+    def _determine_pkg(self, row):
         print('determining package...')
         pid = row[self._index['product identifier']]
         desc = row[self._index['description']]
@@ -475,7 +502,7 @@ class App:
 
         # Next, try the database
         if pid:
-            result = cur.execute('''
+            result = self._db.execute('''
                 SELECT pkg
                 FROM pkgmem
                 WHERE id = '{}' AND pkg IS NOT NULL
@@ -491,8 +518,7 @@ class App:
         # Lastly, prompt the user
         pkg = None
         print('unable to determine package for the following:')
-        for key, value in zip(header, row):
-            print(f'[{key}]: {Fore.YELLOW}{value}{Fore.RESET}')
+        self._print_row(row)
         if not self._skip_prompts:
             pkg = self._open_prompt('Enter a package:', optional=True)
             print(f"entered '{Fore.YELLOW}{pkg}{Fore.RESET}'")
@@ -504,17 +530,17 @@ class App:
                     Fore.YELLOW + pkg + Fore.RESET)
                 if self._bool_prompt(prompt):
                     try:
-                        cur.execute('''
+                        self._db.execute('''
                             INSERT INTO pkgmem (id, desc, pkg)
                             VALUES ('{}', '{}', '{}')
                             '''.format(pid, desc, pkg))
                     except sqlite3.IntegrityError:
-                        cur.execute('''
+                        self._db.execute('''
                             UPDATE pkgmem
                             SET pkg = '{}'
                             WHERE id = '{}'
                             '''.format(pkg, pid))
-                    con.commit()
+                    self._db.commit()
                     print("saved '{}' | '{}' as '{}' to database".format(
                         Fore.YELLOW + pid + Fore.RESET,
                         Fore.YELLOW + desc + Fore.RESET,
@@ -583,123 +609,13 @@ class App:
         print('finished determining faces')
         return faces
 
-    def _determine_group(self, header, row, groups):
-        print('determining group...')
-        pid = row[self._index['product identifier']]
-        desc = row[self._index['description']]
-
-        # Try searching the description
-        if desc:
-            for group in groups:
-                m = re.search('^' + group + '(\\s|,)', desc, re.IGNORECASE)
-                if m:
-                    print("found group '{}' in the description".format(
-                        Fore.YELLOW + group.lower() + Fore.RESET))
-                    return group.lower()
-
-        # Otherwise, prompt the user
-        group = None
-        print('unable to determine the component group for the following:')
-        for key, value in zip(header, row):
-            print(f'[{key}]: {Fore.YELLOW}{value}{Fore.RESET}')
-        if not self._skip_prompts:
-            print('component groups:')
-            for i, name in enumerate(groups):
-                print(f"{Fore.GREEN}{i}{Fore.RESET}: {Fore.YELLOW}{name}{Fore.RESET}")
-            ans = self._num_prompt(
-                "Enter a group for PID: '{}', DESC: '{}'".format(
-                    Fore.YELLOW + pid + Fore.RESET,
-                    Fore.YELLOW + desc + Fore.RESET),
-                len(groups) + 1, optional=True)
-            if ans is not None:
-                group = groups[ans]
-            print(f'selected {Fore.YELLOW}{group}{Fore.RESET}')
-        return group
-
-    def _determine_feedtype(self, header, row, pkg, con, cur):
-        print('determining feed type...')
-        pid = row[self._index['product identifier']]
-
-        # Try the database using pkg
-        if pkg:
-            result = cur.execute('''
-                SELECT feedtype
-                FROM feedmem
-                WHERE pkg = '{}'
-                '''.format(pkg)).fetchone()
-            if result:
-                feedtype = result[0]
-                if pkg:
-                    print("found feed type '{}' for package '{}' in database".format(
-                        Fore.YELLOW + feedtype + Fore.RESET,
-                        Fore.YELLOW + pkg + Fore.RESET))
-                    return feedtype
-
-        # Try again using product identifier
-        if pid:
-            result = cur.execute('''
-                SELECT feedtype
-                FROM feedmem
-                WHERE id = '{}'
-                '''.format(pid)).fetchone()
-            if result:
-                feedtype = result[0]
-                if pkg:
-                    print("found feed type '{}' for product id '{}' in database".format(
-                        Fore.YELLOW + feedtype + Fore.RESET,
-                        Fore.YELLOW + pid + Fore.RESET))
-                    return feedtype
-
-        # Otherwise, prompt the user
-        feedtype = None
-        print('unable to determine feed type for the following:')
-        for key, value in zip(header, row):
-            print(f'[{key}]: {Fore.YELLOW}{value}{Fore.RESET}')
-        print(f'[Package]: {Fore.YELLOW}{pkg}{Fore.RESET}')
-        if not self._skip_prompts:
-            feedtype = self._open_prompt('Enter a feed type', optional=True)
-            print(f"entered '{Fore.YELLOW}{feedtype}{Fore.RESET}'")
-
-            # Save to database
-            if feedtype is not None and (pkg is not None or pid is not None):
-                if pkg:
-                    print("{}{}{}: save for package '{}'".format(
-                        Fore.GREEN, 0, Fore.RESET,
-                        Fore.YELLOW + pkg + Fore.RESET))
-                if pid:
-                    print("{}{}{}: save for product identifier '{}'".format(
-                        Fore.GREEN, 1 if pkg else 0, Fore.RESET,
-                        Fore.YELLOW + pid + Fore.RESET))
-                prompt = "Select an option to save feed type '{}' to database?".format(
-                    Fore.YELLOW + feedtype + Fore.RESET)
-                ans = self._num_prompt(prompt, 2 if pkg and pid else 1, optional=True)
-                if ans == 0 and pkg is not None:
-                    cur.execute('''
-                        INSERT INTO feedmem (pkg, feedtype)
-                        VALUES ('{}', '{}')
-                        '''.format(pkg, feedtype))
-                    con.commit()
-                    print("saved feed type '{}' for package '{}'".format(
-                        Fore.YELLOW + feedtype + Fore.RESET,
-                        Fore.YELLOW + pkg + Fore.RESET))
-                if (ans == 0 and pkg is None) or ans == 1:
-                    cur.execute('''
-                        INSERT INTO feedmem (id, feedtype)
-                        VALUES ('{}', '{}')
-                        '''.format(pid, feedtype))
-                    con.commit()
-                    print("saved feed type '{}' for product identifier '{}'".format(
-                        Fore.YELLOW + feedtype + Fore.RESET,
-                        Fore.YELLOW + pid + Fore.RESET))
-        return feedtype
-
-    def _pca_model_prompt(self, pretable):
+    def _pca_model_prompt(self):
         print('PCA model...')
 
         # Select from the pretable
-        if pretable and not self._skip_prompts:
+        if self._pretable and not self._skip_prompts:
             options = []
-            for row in pretable:
+            for row in self._pretable:
                 for item in row:
                     if item:
                         options.append(item.lstrip("'"))
@@ -719,13 +635,13 @@ class App:
             print(f"entered '{Fore.YELLOW}{model}{Fore.RESET}'")
         return model
 
-    def _pca_pn_prompt(self, pretable):
+    def _pca_pn_prompt(self):
         print('PCA part number...')
 
         # Select from the pretable
-        if pretable and not self._skip_prompts:
+        if self._pretable and not self._skip_prompts:
             options = []
-            for row in pretable:
+            for row in self._pretable:
                 for item in row:
                     if item:
                         options.append(item.lstrip("'"))
@@ -745,7 +661,73 @@ class App:
             print(f"entered '{Fore.YELLOW}{pn}{Fore.RESET}'")
         return pn
 
-    def _generate_typst_bom(self, pretable, header, table):
+    def _handle_row(self, row):
+        pass
+
+    def _generate_typst_document(self):
+        return None
+
+    def run(self):
+        # Print the header
+        print(
+            'header:',
+            ', '.join([f'[{Fore.YELLOW}{name}{Fore.RESET}]' for name in self._header]))
+
+        # Index the required columns
+        self._index_columns(self._required_cols)
+
+        # Parse table
+        print('parsing table...')
+        for i, row in enumerate(self._table):
+            rownum = len(self._pretable) + 2 + i
+            print(f"\n{Fore.MAGENTA}ROW {rownum}:{Fore.RESET}")
+            self._handle_row(row)
+        print('\nfinished parsing table')
+
+        # Generate typst document
+        output_path = self._generate_typst_document()
+        print('done')
+        self._db.close()
+        return output_path
+
+
+class HighlightedBOMGenerator(BOMGenerator):
+    def __init__(self, bom_path, pick_path, output_path, pre_header_num, skip_prompts):
+        super().__init__(bom_path, pick_path, output_path, pre_header_num, skip_prompts)
+        self._required_cols = [
+            'description',
+            'product identifier',
+            'reference designator']
+
+    def _handle_row(self, row):
+        refds = row[self._index['reference designator']]
+
+        # Highlight reference designators
+        if refds:
+            print('row contains loaded parts')
+
+            # Find package type: pth or smd
+            pkgtype = self._determine_pkgtype(row)
+
+            # Build tagged reference designators list
+            refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
+            faces = self._determine_faces(refds_list) if pkgtype else [
+                None for refd in refds_list]
+            tagged = []
+            for refd, face in zip(refds_list, faces):
+                if pkgtype and face:
+                    tagged.append(f'#box[{refd}]<{pkgtype}{face}>')
+                    print("tagged '{}' with {}".format(
+                        Fore.YELLOW + refd + Fore.RESET,
+                        Fore.YELLOW + f'<{pkgtype}{face}>' + Fore.RESET))
+                else:
+                    tagged.append(f'#box[{refd}]')
+                    print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is untagged")
+
+            # replace the reference designators string
+            row[self._index['reference designator']] = ','.join(tagged)
+
+    def _generate_typst_document(self):
         output_path = self._output_path
         if output_path is None:
             output_path = os.path.splitext(
@@ -757,21 +739,21 @@ class App:
             os.makedirs(dir, exist_ok=True)
         with open(output_path, 'w') as f:
             # Template
-            f.write(hbom_template(output_path, datetime.now().strftime("%d %b %Y"), len(header),
-                    self._pre_header, self._index['reference designator'],
+            f.write(hbom_template(output_path, datetime.now().strftime("%d %b %Y"),
+                    len(self._header), len(self._pretable), self._index['reference designator'],
                     self._settings['highlightcolors']))
 
             # Fill table
-            for row in pretable:
+            for row in self._pretable:
                 f.write((2 * typ_indent - 1) * ' ')
                 for item in row:
                     f.write(f' [{typstify(item)}],')
                 f.write('\n')
             f.write((2 * typ_indent - 1) * ' ')
-            for item in header:
+            for item in self._header:
                 f.write(f' [{typstify(item)}],')
             f.write('\n' + typ_indent * ' ' + '),\n')
-            for row in table:
+            for row in self._table:
                 f.write((typ_indent - 1) * ' ')
                 for j, item in enumerate(row):
                     if j != self._index['reference designator'] and type(item) is str:
@@ -783,7 +765,223 @@ class App:
         print(f"finished writing to '{Fore.CYAN}{output_path}{Fore.RESET}'")
         return output_path
 
-    def _generate_typst_sml(self, sml_components, pca_model, pca_pn):
+
+class SMLGenerator(BOMGenerator):
+    def __init__(self, bom_path, pick_path, output_path, pre_header_num, skip_prompts):
+        super().__init__(bom_path, pick_path, output_path, pre_header_num, skip_prompts)
+        self._required_cols = [
+            'description',
+            'part number',
+            'product identifier',
+            'reference designator']
+        self._sml_components = {face: {} for face in ['top', 'bot']}
+
+    def _determine_feedtype(self, row, pkg):
+        print('determining feed type...')
+        pid = row[self._index['product identifier']]
+
+        # Try the database using pkg
+        if pkg:
+            result = self._db.execute('''
+                SELECT feedtype
+                FROM feedmem
+                WHERE pkg = '{}'
+                '''.format(pkg)).fetchone()
+            if result:
+                feedtype = result[0]
+                if pkg:
+                    print("found feed type '{}' for package '{}' in database".format(
+                        Fore.YELLOW + feedtype + Fore.RESET,
+                        Fore.YELLOW + pkg + Fore.RESET))
+                    return feedtype
+
+        # Try again using product identifier
+        if pid:
+            result = self._db.execute('''
+                SELECT feedtype
+                FROM feedmem
+                WHERE id = '{}'
+                '''.format(pid)).fetchone()
+            if result:
+                feedtype = result[0]
+                if pkg:
+                    print("found feed type '{}' for product id '{}' in database".format(
+                        Fore.YELLOW + feedtype + Fore.RESET,
+                        Fore.YELLOW + pid + Fore.RESET))
+                    return feedtype
+
+        # Otherwise, prompt the user
+        feedtype = None
+        print('unable to determine feed type for the following:')
+        self._print_row(row)
+        print(f'[Package]: {Fore.YELLOW}{pkg}{Fore.RESET}')
+        if not self._skip_prompts:
+            feedtype = self._open_prompt('Enter a feed type', optional=True)
+            print(f"entered '{Fore.YELLOW}{feedtype}{Fore.RESET}'")
+
+            # Save to database
+            if feedtype is not None and (pkg is not None or pid is not None):
+                if pkg:
+                    print("{}{}{}: save for package '{}'".format(
+                        Fore.GREEN, 0, Fore.RESET,
+                        Fore.YELLOW + pkg + Fore.RESET))
+                if pid:
+                    print("{}{}{}: save for product identifier '{}'".format(
+                        Fore.GREEN, 1 if pkg else 0, Fore.RESET,
+                        Fore.YELLOW + pid + Fore.RESET))
+                prompt = "Select an option to save feed type '{}' to database?".format(
+                    Fore.YELLOW + feedtype + Fore.RESET)
+                ans = self._num_prompt(prompt, 2 if pkg and pid else 1, optional=True)
+                if ans == 0 and pkg is not None:
+                    self._db.execute('''
+                        INSERT INTO feedmem (pkg, feedtype)
+                        VALUES ('{}', '{}')
+                        '''.format(pkg, feedtype))
+                    self._db.commit()
+                    print("saved feed type '{}' for package '{}'".format(
+                        Fore.YELLOW + feedtype + Fore.RESET,
+                        Fore.YELLOW + pkg + Fore.RESET))
+                if (ans == 0 and pkg is None) or ans == 1:
+                    self._db.execute('''
+                        INSERT INTO feedmem (id, feedtype)
+                        VALUES ('{}', '{}')
+                        '''.format(pid, feedtype))
+                    self._db.commit()
+                    print("saved feed type '{}' for product identifier '{}'".format(
+                        Fore.YELLOW + feedtype + Fore.RESET,
+                        Fore.YELLOW + pid + Fore.RESET))
+        return feedtype
+
+    def _determine_sml_group(self, row):
+        print('determining group...')
+        pid = row[self._index['product identifier']]
+        desc = row[self._index['description']]
+
+        # Compile valid group identifiers
+        groups = []
+        for smlgroup in self._settings['smlgroups']:
+            groups += smlgroup.split(',')
+
+        # Try searching the description
+        found = None
+        if desc:
+            for group in groups:
+                m = re.search('^' + group + '(\\s|,)', desc, re.IGNORECASE)
+                if m:
+                    print("found group '{}' in the description".format(
+                        Fore.YELLOW + group.lower() + Fore.RESET))
+                    found = group.lower()
+                    break
+
+        # Otherwise, prompt the user
+        if found is None:
+            print('unable to determine the component group for the following:')
+            self._print_row(row)
+            if not self._skip_prompts:
+                print('component groups:')
+                for i, name in enumerate(groups):
+                    print(f"{Fore.GREEN}{i}{Fore.RESET}: {Fore.YELLOW}{name}{Fore.RESET}")
+                ans = self._num_prompt(
+                    "Enter a group for PID: '{}', DESC: '{}'".format(
+                        Fore.YELLOW + pid + Fore.RESET,
+                        Fore.YELLOW + desc + Fore.RESET),
+                    len(groups) + 1, optional=True)
+                if ans is not None:
+                    found = groups[ans]
+                print(f'selected {Fore.YELLOW}{found}{Fore.RESET}')
+
+        # Return an SML group
+        if found:
+            for smlgroup in self._settings['smlgroups']:
+                m = re.search('(^|,)' + found + '($|,)', smlgroup, re.IGNORECASE)
+                if m:
+                    print(f"grouping with '{Fore.YELLOW}{smlgroup}{Fore.RESET}'")
+                    return smlgroup
+        return None
+
+    def _handle_row(self, row):
+        refds = row[self._index['reference designator']]
+        if not refds:
+            print('no loaded parts')
+            return
+        print('row contains loaded parts')
+
+        # Split reference designators
+        refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
+
+        # Removing duplicate reference designators
+        print('removing duplicate reference designators...')
+        found_duplicates = False
+        for face in self._sml_components:
+            for group in self._sml_components[face]:
+                for sml_row in self._sml_components[face][group]:
+                    for refd in sml_row['ref']:
+                        if refd in refds_list:
+                            print(f"removing duplicate reference designator '{refd}'")
+                            refds_list.remove(refd)
+                            found_duplicates = True
+        if found_duplicates:
+            print('finished removing duplicate reference designators')
+        else:
+            print('no duplicates')
+        if len(refds_list) == 0:
+            print('no new parts')
+            return
+
+        # Determine package type: pth or smd
+        pkgtype = self._determine_pkgtype(row)
+        if pkgtype != 'smd':
+            print('not smd')
+            return
+
+        # Determine faces
+        faces = self._determine_faces(refds_list) if pkgtype else [
+            None for refd in refds_list]
+
+        has_faces = False
+        refds_per_face = {face: [] for face in ['top', 'bot']}
+        for refd, face in zip(refds_list, faces):
+            if face is None:
+                continue
+            refds_per_face[face].append(refd)
+            has_faces = True
+        if not has_faces:
+            print('not located on any face')
+            return
+
+        # Determine package
+        pkg = self._determine_pkg(row)
+
+        # Determine feed type
+        feedtype = None
+        feedtype = self._determine_feedtype(row, pkg)
+
+        # Determine SML group
+        group = self._determine_sml_group(row)
+
+        pn = row[self._index['part number']]
+        for face in ['top', 'bot']:
+            if len(refds_per_face[face]) == 0:
+                continue
+            if group not in self._sml_components[face]:
+                self._sml_components[face][group] = []
+            self._sml_components[face][group].append(
+                {
+                    'pn': pn,
+                    'fd': None,
+                    'fdtype': feedtype,
+                    'pkg': pkg,
+                    'ref': refds_per_face[face],
+                    'qty': len(refds_per_face[face])
+                })
+
+    def _generate_typst_document(self):
+        # Get PCA model
+        pca_model = self._pca_model_prompt()
+
+        # Get PCA part number
+        pca_pn = self._pca_pn_prompt()
+
         output_path = self._output_path
         if output_path is None:
             output_path = os.path.splitext(
@@ -802,7 +1000,7 @@ class App:
             # Create tables
             first_table = True
             for face in ['top', 'bot']:
-                components = sml_components[face]
+                components = self._sml_components[face]
                 if not components:
                     continue
 
@@ -842,200 +1040,6 @@ class App:
         print(f"finished writing to '{Fore.CYAN}{output_path}{Fore.RESET}'")
         return output_path
 
-    def run(self):
-        # Check if files exist
-        files_exist = True
-        if not os.path.isfile(self._bom_path):
-            print(f"{Fore.RED}BOM file '{self._bom_path}' not found{Fore.RESET}")
-            files_exist = False
-        if self._pick_path:
-            if not os.path.isfile(self._pick_path):
-                print(f"{Fore.RED}pick and place file '{self._pick_path}' not found{Fore.RESET}")
-                files_exist = False
-        if not files_exist:
-            self.close()
-
-        # Read BOM file
-        pretable, header, table = self._read_bom()
-
-        print('header:', ', '.join([f'[{Fore.YELLOW}{name}{Fore.RESET}]' for name in header]))
-
-        if self._sml_mode:
-            # Index the required columns
-            self._index_columns(header, [
-                'description',
-                'part number',
-                'product identifier',
-                'reference designator'])
-
-            # Connect to database
-            con = sqlite3.connect(self._settings['dbpath'])
-            cur = con.cursor()
-
-            # Parse table
-            print('parsing table...')
-            sml_components = {face: {} for face in ['top', 'bot']}
-            for i, row in enumerate(table):
-                rownum = self._pre_header + 2 + i
-                print(f"\n{Fore.MAGENTA}ROW {rownum}:{Fore.RESET}")
-
-                refds = row[self._index['reference designator']]
-                if not refds:
-                    print('no loaded parts')
-                    continue
-                print('row contains loaded parts')
-
-                # Split reference designators
-                refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
-
-                # Removing duplicate reference designators
-                print('removing duplicate reference designators...')
-                found_duplicates = False
-                for face in sml_components:
-                    for group in sml_components[face]:
-                        for sml_row in sml_components[face][group]:
-                            for refd in sml_row['ref']:
-                                if refd in refds_list:
-                                    print(f"removing duplicate reference designator '{refd}'")
-                                    refds_list.remove(refd)
-                                    found_duplicates = True
-                if found_duplicates:
-                    print('finished removing duplicate reference designators')
-                else:
-                    print('no duplicates')
-                if len(refds_list) == 0:
-                    print('no new parts')
-                    continue
-
-                # Determine package type: pth or smd
-                pkgtype = self._determine_pkgtype(header, row, con, cur)
-                if pkgtype != 'smd':
-                    print('not smd')
-                    continue
-
-                # Determine faces
-                faces = self._determine_faces(refds_list) if pkgtype else [
-                    None for refd in refds_list]
-
-                has_faces = False
-                refds_per_face = {face: [] for face in ['top', 'bot']}
-                for refd, face in zip(refds_list, faces):
-                    if face is None:
-                        continue
-                    refds_per_face[face].append(refd)
-                    has_faces = True
-                if not has_faces:
-                    print('not located on any face')
-                    continue
-
-                # Determine package
-                pkg = self._determine_pkg(header, row, con, cur)
-
-                # Determine feed type
-                feedtype = None
-                feedtype = self._determine_feedtype(header, row, pkg, con, cur)
-
-                # Determine component group
-                groups = []
-                for smlgroup in self._settings['smlgroups']:
-                    groups += smlgroup.split(',')
-                group = self._determine_group(header, row, groups)
-
-                # Convert back to sml grouping
-                if group:
-                    for smlgroup in self._settings['smlgroups']:
-                        m = re.search('(^|,)' + group + '($|,)', smlgroup, re.IGNORECASE)
-                        if m:
-                            group = smlgroup
-                            print(f"grouping with '{Fore.YELLOW}{group}{Fore.RESET}'")
-                            break
-
-                pn = row[self._index['part number']]
-                for face in ['top', 'bot']:
-                    if len(refds_per_face[face]) == 0:
-                        continue
-                    if group not in sml_components[face]:
-                        sml_components[face][group] = []
-                    sml_components[face][group].append(
-                        {
-                            'pn': pn,
-                            'fd': None,
-                            'fdtype': feedtype,
-                            'pkg': pkg,
-                            'ref': refds_per_face[face],
-                            'qty': len(refds_per_face[face])
-                        })
-
-            print('\nfinished parsing table')
-
-            # Close database
-            con.close()
-
-            # Get PCA model
-            pca_model = self._pca_model_prompt(pretable)
-
-            # Get PCA part number
-            pca_pn = self._pca_pn_prompt(pretable)
-
-            # Generate typst document
-            output_path = self._generate_typst_sml(sml_components, pca_model, pca_pn)
-            print('done')
-            return output_path
-        else:
-            # Index the required columns
-            self._index_columns(header, [
-                'description',
-                'product identifier',
-                'reference designator'])
-
-            # Connect to database
-            con = sqlite3.connect(self._settings['dbpath'])
-            cur = con.cursor()
-
-            # Parse table
-            print('parsing table...')
-            for i, row in enumerate(table):
-                rownum = self._pre_header + 2 + i
-                print(f"\n{Fore.MAGENTA}ROW {rownum}:{Fore.RESET}")
-
-                refds = row[self._index['reference designator']]
-
-                # Highlight reference designators
-                if refds:
-                    print('row contains loaded parts')
-
-                    # Find package type: pth or smd
-                    pkgtype = self._determine_pkgtype(header, row, con, cur)
-
-                    # Build tagged reference designators list
-                    refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
-                    faces = self._determine_faces(refds_list) if pkgtype else [
-                        None for refd in refds_list]
-                    tagged = []
-                    for refd, face in zip(refds_list, faces):
-                        if pkgtype and face:
-                            tagged.append(f'#box[{refd}]<{pkgtype}{face}>')
-                            print("tagged '{}' with {}".format(
-                                Fore.YELLOW + refd + Fore.RESET,
-                                Fore.YELLOW + f'<{pkgtype}{face}>' + Fore.RESET))
-                        else:
-                            tagged.append(f'#box[{refd}]')
-                            print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is untagged")
-
-                    # replace the reference designators string
-                    row[self._index['reference designator']] = ','.join(tagged)
-            print('\nfinished parsing table')
-
-            # Close database
-            con.close()
-
-            # Generate typst document
-            output_path = self._generate_typst_bom(pretable, header, table)
-            print('done')
-            return output_path
-
-        return None
-
 
 # Parse CLI arguments
 parser = argparse.ArgumentParser(
@@ -1063,7 +1067,8 @@ parser.add_argument(
     help='generate SML document')
 args = parser.parse_args()
 
-app = App(args.BOM, args.pick, args.output, args.pre_header, args.yes, args.sml)
-app.settings_init(_settings_path)
-app.database_init()
+if args.sml:
+    app = SMLGenerator(args.BOM, args.pick, args.output, args.pre_header, args.yes)
+else:
+    app = HighlightedBOMGenerator(args.BOM, args.pick, args.output, args.pre_header, args.yes)
 app.run()
