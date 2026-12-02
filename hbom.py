@@ -123,10 +123,7 @@ def sml_template(path, datestr, pca_model, pca_pn):
 
 #set heading(numbering: "1.")
 
-#show heading.where(level: 1): it => {{
-  set text(size: .8em)
-  underline(it)
-}}
+#show heading.where(level: 1): set text(size: .8em)
 
 #set enum(numbering: "a.")
 
