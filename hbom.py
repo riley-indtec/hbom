@@ -771,6 +771,24 @@ class SMLGenerator(BOMGenerator):
             'reference designator']
         self._sml_components = {face: {} for face in ['top', 'bot']}
 
+    def _prune_duplicates(self, refds):
+        pruned_refds = refds.copy()
+        print('pruning duplicate reference designators...')
+        found_duplicates = False
+        for face in self._sml_components:
+            for group in self._sml_components[face]:
+                for sml_row in self._sml_components[face][group]:
+                    for refd in sml_row['ref']:
+                        if refd in pruned_refds:
+                            print(f"removing duplicate reference designator '{refd}'")
+                            pruned_refds.remove(refd)
+                            found_duplicates = True
+        if found_duplicates:
+            print('finished removing duplicate reference designators')
+        else:
+            print('no duplicates')
+        return pruned_refds
+
     def _determine_feedtype(self, row, pkg):
         print('determining feed type...')
         pid = row[self._index['product identifier']]
@@ -909,20 +927,7 @@ class SMLGenerator(BOMGenerator):
         refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
 
         # Removing duplicate reference designators
-        print('removing duplicate reference designators...')
-        found_duplicates = False
-        for face in self._sml_components:
-            for group in self._sml_components[face]:
-                for sml_row in self._sml_components[face][group]:
-                    for refd in sml_row['ref']:
-                        if refd in refds_list:
-                            print(f"removing duplicate reference designator '{refd}'")
-                            refds_list.remove(refd)
-                            found_duplicates = True
-        if found_duplicates:
-            print('finished removing duplicate reference designators')
-        else:
-            print('no duplicates')
+        refds_list = self._prune_duplicates(refds_list)
         if len(refds_list) == 0:
             print('no new parts')
             return
