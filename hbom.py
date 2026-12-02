@@ -463,14 +463,13 @@ class BOMGenerator:
                     Fore.YELLOW + pid + Fore.RESET,
                     Fore.YELLOW + pkgtype + Fore.RESET)
                 if self._bool_prompt(prompt):
-                    cur = self._db_cursor()
                     try:
-                        cur.execute('''
+                        self._db.execute('''
                             INSERT INTO pkgmem (id, desc, pkgtype)
                             VALUES ('{}', '{}', '{}')
                             '''.format(pid, desc, pkgtype))
                     except sqlite3.IntegrityError:
-                        cur.execute('''
+                        self._db.execute('''
                             UPDATE pkgmem
                             SET pkgtype = '{}'
                             WHERE id = '{}'
