@@ -288,8 +288,7 @@ class BOMGenerator:
         try:
             db.execute('''
                 CREATE TABLE feedmem (
-                    pkg TEXT UNIQUE,
-                    id TEXT UNIQUE,
+                    pkg TEXT NOT NULL UNIQUE,
                     feedtype TEXT
                 )''')
             print(f"created new table '{Fore.YELLOW}feedmem{Fore.RESET}' in database")
@@ -776,7 +775,7 @@ class SMLGenerator(BOMGenerator):
         print('determining feed type...')
         pid = row[self._index['product identifier']]
 
-        # Try the database using pkg
+        # Try the database using just the package
         if pkg:
             result = self._db.execute('''
                 SELECT feedtype
@@ -791,19 +790,21 @@ class SMLGenerator(BOMGenerator):
                         Fore.YELLOW + pkg + Fore.RESET))
                     return feedtype
 
-        # Try again using product identifier
+        # Try again using the product identifier
         if pid:
+            fpid = pid.replace('%', '\\%').replace('_', '\\_')
             result = self._db.execute('''
-                SELECT feedtype
+                SELECT pkg, feedtype
                 FROM feedmem
-                WHERE id = '{}'
-                '''.format(pid)).fetchone()
+                WHERE pkg LIKE '%,{}' ESCAPE '\\'
+                '''.format(fpid)).fetchone()
             if result:
-                feedtype = result[0]
+                result_pkg = result[0]
+                feedtype = result[1]
                 if pkg:
-                    print("found feed type '{}' for product id '{}' in database".format(
+                    print("found feed type '{}' for '{}' in database".format(
                         Fore.YELLOW + feedtype + Fore.RESET,
-                        Fore.YELLOW + pid + Fore.RESET))
+                        Fore.YELLOW + result_pkg + Fore.RESET))
                     return feedtype
 
         # Otherwise, prompt the user
@@ -822,8 +823,9 @@ class SMLGenerator(BOMGenerator):
                         Fore.GREEN, 0, Fore.RESET,
                         Fore.YELLOW + pkg + Fore.RESET))
                 if pid:
-                    print("{}{}{}: save for product identifier '{}'".format(
+                    print("{}{}{}: save for '{},{}'".format(
                         Fore.GREEN, 1 if pkg else 0, Fore.RESET,
+                        Fore.YELLOW + str(pkg) + Fore.RESET,
                         Fore.YELLOW + pid + Fore.RESET))
                 prompt = "Select an option to save feed type '{}' to database?".format(
                     Fore.YELLOW + feedtype + Fore.RESET)
@@ -839,12 +841,13 @@ class SMLGenerator(BOMGenerator):
                         Fore.YELLOW + pkg + Fore.RESET))
                 if (ans == 0 and pkg is None) or ans == 1:
                     self._db.execute('''
-                        INSERT INTO feedmem (id, feedtype)
-                        VALUES ('{}', '{}')
-                        '''.format(pid, feedtype))
+                        INSERT INTO feedmem (pkg, feedtype)
+                        VALUES ('{},{}', '{}')
+                        '''.format(pkg, pid, feedtype))
                     self._db.commit()
-                    print("saved feed type '{}' for product identifier '{}'".format(
+                    print("saved feed type '{}' for '{},{}'".format(
                         Fore.YELLOW + feedtype + Fore.RESET,
+                        Fore.YELLOW + str(pkg) + Fore.RESET,
                         Fore.YELLOW + pid + Fore.RESET))
         return feedtype
 
