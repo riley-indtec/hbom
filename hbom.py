@@ -385,13 +385,13 @@ class BOMGenerator:
             return None
         return ans
 
-    def _index_columns(self, keys):
+    def _index_columns(self):
         print('selecting columns...')
 
         # Automatically locate columns using header names
         for j, name in enumerate(self._header):
             patterns = self._settings['headerpatterns']
-            for key in keys:
+            for key in self._required_cols:
                 if key in patterns:
                     if re.fullmatch(patterns[key], name, re.IGNORECASE):
                         if key not in self._index:
@@ -399,7 +399,7 @@ class BOMGenerator:
                             print(f"found the {key} column: [{Fore.YELLOW}{name}{Fore.RESET}]")
 
         # Manually select any required columns not already found
-        for key in keys:
+        for key in self._required_cols:
             if key in self._index:
                 continue
             print(f"couldn't find the {key} column")
@@ -669,7 +669,7 @@ class BOMGenerator:
             ', '.join([f'[{Fore.YELLOW}{name}{Fore.RESET}]' for name in self._header]))
 
         # Index the required columns
-        self._index_columns(self._required_cols)
+        self._index_columns()
 
         # Parse table
         print('parsing table...')
