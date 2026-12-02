@@ -167,8 +167,8 @@ def sml_template(path, datestr, pca_model, pca_pn):
     ..(for (i, group) in component-groups.pos().enumerate() {{
       let rows = for comp in group {{
         (
-          comp.at("pn", default: []),
-          comp.at("fd", default: []),
+          comp.at("pn", default: ""),
+          comp.at("fd", default: ""),
           if not comp.at("hand", default: false) {{
             counter += 1
             [#counter]
@@ -176,13 +176,13 @@ def sml_template(path, datestr, pca_model, pca_pn):
             hand-counter += 1
             [H#hand-counter]
           }},
-          comp.at("fdtype", default: []),
-          comp.at("pkg", default: []),
+          comp.at("fdtype", default: ""),
+          comp.at("pkg", default: ""),
           comp.at("ref", default: "").split(regex("[,\\\\s]+")).map(box).join([,]),
-          comp.at("qty", default: []),
-          comp.at("newpn", default: []),
-          comp.at("value", default: []),
-          comp.at("initial", default: []),
+          comp.at("qty", default: ""),
+          comp.at("newpn", default: ""),
+          comp.at("value", default: ""),
+          comp.at("initial", default: ""),
         )
       }}
       if i < component-groups.len() - 1 {{ (..rows, blank-row) }}
@@ -1026,14 +1026,12 @@ class SMLGenerator(BOMGenerator):
                         typ_keyvals = []
                         for key, value in component.items():
                             if value is None:
-                                typ_keyvals.append(f'{key}: []')
+                                typ_keyvals.append(f'{key}: ""')
                             elif type(value) is list:
                                 fval = ','.join(value)
                                 typ_keyvals.append(f'{key}: "{fval}"')
-                            elif type(value) is str:
-                                typ_keyvals.append(f'{key}: [{typstify(value)}]')
                             else:
-                                typ_keyvals.append(f'{key}: [{value}]')
+                                typ_keyvals.append(f'{key}: "{value}"')
                         f.write(2 * typ_indent * ' ' + '(' + ', '.join(typ_keyvals) + '),\n')
                     f.write(typ_indent * ' ' + '),\n')
                 f.write(')\n')
