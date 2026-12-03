@@ -171,16 +171,18 @@ def sml_template(path, datestr, pca_model, pca_pn):
         (
           comp.at("pn", default: ""),
           comp.at("fd", default: ""),
-          if not hand-placed {{
-            counter += 1
-            [#counter]
-          }} else {{
-            hand-counter += 1
-            [H#hand-counter]
-          }},
+          if comp.at("load", default: true) {{
+            if not hand-placed {{
+              counter += 1
+              [#counter]
+            }} else {{
+              hand-counter += 1
+              [H#hand-counter]
+            }}
+          }} else {{ [] }},
           if not hand-placed {{ fdtype }} else {{ "" }},
           comp.at("pkg", default: ""),
-          comp.at("ref", default: "").split(regex("[,\\s]+")).map(box).join([,]),
+          comp.at("ref", default: "").split(regex("[\\s]*,[\\s]*")).map(box).join([,]),
           comp.at("qty", default: ""),
           comp.at("newpn", default: ""),
           comp.at("value", default: ""),
