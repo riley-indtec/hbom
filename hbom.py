@@ -705,7 +705,7 @@ class HighlightedBOMGenerator(BOMGenerator):
             pkgtype = self._determine_pkgtype(row)
 
             # Build tagged reference designators list
-            refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
+            refds_list = sorted([item.strip() for item in refds.lstrip("'").split(',')])
             faces = self._determine_faces(refds_list) if pkgtype else [
                 None for refd in refds_list]
             tagged = []
@@ -770,24 +770,6 @@ class SMLGenerator(BOMGenerator):
             'product identifier',
             'reference designator']
         self._sml_components = {face: {} for face in ['top', 'bot']}
-
-    def _prune_duplicates(self, refds):
-        pruned_refds = refds.copy()
-        print('pruning duplicate reference designators...')
-        found_duplicates = False
-        for face in self._sml_components:
-            for group in self._sml_components[face]:
-                for sml_row in self._sml_components[face][group]:
-                    for refd in sml_row['ref']:
-                        if refd in pruned_refds:
-                            print(f"removing duplicate reference designator '{refd}'")
-                            pruned_refds.remove(refd)
-                            found_duplicates = True
-        if found_duplicates:
-            print('finished removing duplicate reference designators')
-        else:
-            print('no duplicates')
-        return pruned_refds
 
     def _determine_feedtype(self, row, pkg):
         print('determining feed type...')
@@ -924,23 +906,57 @@ class SMLGenerator(BOMGenerator):
         print('row contains loaded parts')
 
         # Split reference designators
-        refds_list = [item.strip() for item in refds.lstrip("'").split(',')]
+        refds_list = sorted([item.strip() for item in refds.lstrip("'").split(',')])
 
-        # Removing duplicate reference designators
-        refds_list = self._prune_duplicates(refds_list)
+        # Check for existing rows with the same part number
+        pn = row[self._index['part number']]
+        print("checking existing rows for part number '{}'...".format(
+            Fore.YELLOW + pn + Fore.RESET))
+        found_existing = False
+        group = None
+        pkg = None
+        fdtype = None
+        feedtype = None
+        for face in self._sml_components:
+            for existing_group in self._sml_components[face]:
+                for existing_row in self._sml_components[face][existing_group]:
+                    if existing_row['pn'] != pn:
+                        continue
+                    found_existing = True
+                    print("found matching part number in '{}' face '{}' group".format(
+                        Fore.YELLOW + face + Fore.RESET,
+                        Fore.YELLOW + existing_group + Fore.RESET))
+                    group = existing_group
+                    if pkg is None and existing_row['pkg'] is not None:
+                        pkg = existing_row['pkg']
+                        print("using existing package '{}'".format(
+                            Fore.YELLOW + pkg + Fore.RESET))
+                    if fdtype is None and existing_row['fdtype'] is not None:
+                        fdtype = existing_row['fdtype']
+                        print("using existing feedtype '{}'".format(
+                            Fore.YELLOW + fdtype + Fore.RESET))
+
+                    # Prune duplicate reference designators
+                    for refd in existing_row['ref']:
+                        if refd in refds_list:
+                            print(f"removing duplicate reference designator '{refd}'")
+                            refds_list.remove(refd)
+        if found_existing:
+            print('finished checking existing rows')
+        else:
+            print('no existing rows matched')
         if len(refds_list) == 0:
             print('no new parts')
             return
 
         # Determine package type: pth or smd
-        pkgtype = self._determine_pkgtype(row)
-        if pkgtype != 'smd':
-            print('not smd')
-            return
+        if not found_existing:
+            if self._determine_pkgtype(row) != 'smd':
+                print('not smd')
+                return
 
         # Determine faces
-        faces = self._determine_faces(refds_list) if pkgtype else [
-            None for refd in refds_list]
+        faces = self._determine_faces(refds_list)
 
         has_faces = False
         refds_per_face = {face: [] for face in ['top', 'bot']}
@@ -954,21 +970,37 @@ class SMLGenerator(BOMGenerator):
             return
 
         # Determine package
-        pkg = self._determine_pkg(row)
+        if pkg is None:
+            pkg = self._determine_pkg(row)
 
         # Determine feed type
-        feedtype = None
-        feedtype = self._determine_feedtype(row, pkg)
+        if feedtype is None:
+            feedtype = self._determine_feedtype(row, pkg)
 
         # Determine SML group
-        group = self._determine_sml_group(row)
+        if group is None:
+            group = self._determine_sml_group(row)
 
-        pn = row[self._index['part number']]
+        # Lastly, update the table
         for face in ['top', 'bot']:
             if len(refds_per_face[face]) == 0:
                 continue
             if group not in self._sml_components[face]:
                 self._sml_components[face][group] = []
+
+            # Update existing row if exists
+            for existing_row in self._sml_components[face][group]:
+                if existing_row['pn'] != pn:
+                    continue
+                if existing_row['fdtype'] is None:
+                    existing_row['fdtype'] = fdtype
+                if existing_row['pkg'] is None:
+                    existing_row['pkg'] = pkg
+                existing_row['ref'] = sorted(existing_row['ref'] + refds_per_face[face])
+                existing_row['qty'] = len(existing_row['ref'])
+                return
+
+            # Otherwise, append a new row
             self._sml_components[face][group].append(
                 {
                     'pn': pn,
