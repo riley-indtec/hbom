@@ -649,9 +649,10 @@ class BOMGenerator:
 
         # Parse table
         print('parsing table...')
+        rowtotal = len(self._pretable) + len(self._table) + 1
         for i, row in enumerate(self._table):
             rownum = len(self._pretable) + 2 + i
-            print(f"\n{Fore.MAGENTA}ROW {rownum}:{Fore.RESET}")
+            print(f"\n{Fore.MAGENTA}ROW {rownum}/{rowtotal}:{Fore.RESET}")
             self._handle_row(row)
         print('\nfinished parsing table')
 
@@ -672,31 +673,31 @@ class HighlightedBOMGenerator(BOMGenerator):
 
     def _handle_row(self, row):
         refds = row[self._index['reference designator']]
+        if not refds:
+            print('no loaded parts')
+            return
+        print('row contains loaded parts')
 
-        # Highlight reference designators
-        if refds:
-            print('row contains loaded parts')
+        # Find package type: pth or smd
+        pkgtype = self._determine_pkgtype(row)
 
-            # Find package type: pth or smd
-            pkgtype = self._determine_pkgtype(row)
+        # Build tagged reference designators list
+        refds_list = sorted([item.strip() for item in refds.lstrip("'").split(',')])
+        faces = self._determine_faces(refds_list) if pkgtype else [
+            None for refd in refds_list]
+        tagged = []
+        for refd, face in zip(refds_list, faces):
+            if pkgtype and face:
+                tagged.append(f'#box[{refd}]<{pkgtype}{face}>')
+                print("tagged '{}' with {}".format(
+                    Fore.YELLOW + refd + Fore.RESET,
+                    Fore.YELLOW + f'<{pkgtype}{face}>' + Fore.RESET))
+            else:
+                tagged.append(f'#box[{refd}]')
+                print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is untagged")
 
-            # Build tagged reference designators list
-            refds_list = sorted([item.strip() for item in refds.lstrip("'").split(',')])
-            faces = self._determine_faces(refds_list) if pkgtype else [
-                None for refd in refds_list]
-            tagged = []
-            for refd, face in zip(refds_list, faces):
-                if pkgtype and face:
-                    tagged.append(f'#box[{refd}]<{pkgtype}{face}>')
-                    print("tagged '{}' with {}".format(
-                        Fore.YELLOW + refd + Fore.RESET,
-                        Fore.YELLOW + f'<{pkgtype}{face}>' + Fore.RESET))
-                else:
-                    tagged.append(f'#box[{refd}]')
-                    print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is untagged")
-
-            # replace the reference designators string
-            row[self._index['reference designator']] = ','.join(tagged)
+        # replace the reference designators string
+        row[self._index['reference designator']] = ','.join(tagged)
 
     def _generate_typst_document(self):
         output_path = self._output_path
