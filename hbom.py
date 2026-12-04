@@ -998,9 +998,9 @@ class SMLGenerator(BOMGenerator):
             model = ''
         revision = self._pca_meta_prompt('PCA revision')
         if revision is not None:
-            if model != '':
-                model += ' '
-            model += revision
+            if pn != '':
+                pn += ' '
+            pn += revision
 
         output_path = self._output_path
         if output_path is None:
