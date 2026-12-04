@@ -197,14 +197,12 @@ def sml_template(path, datestr, pca_model, pca_pn):
 
 /* Content */
 
-*Model: {}*
+*Model: `{}`*
 
-*P/N: {}*
+*P/N: `{}`*
 
 #initial-box
-'''.format(
-        os.path.basename(path), datestr, os.path.abspath(path), typstify(pca_model),
-        typstify(pca_pn))
+'''.format(os.path.basename(path), datestr, os.path.abspath(path), pca_model, pca_pn)
 
 
 # BOM Generator parent object
@@ -608,8 +606,8 @@ class BOMGenerator:
         print('finished determining faces')
         return faces
 
-    def _pca_model_prompt(self):
-        print('PCA model...')
+    def _pca_meta_prompt(self, name):
+        print(f'{name}...')
 
         # Select from the pretable
         if self._pretable and not self._skip_prompts:
@@ -620,45 +618,19 @@ class BOMGenerator:
                         options.append(item.lstrip("'"))
             for i, option in enumerate(options):
                 print(f"{Fore.GREEN}{i}{Fore.RESET}: '{Fore.YELLOW}{option}{Fore.RESET}'")
-            ans = self._num_prompt('Select the PCA model', len(options), optional=True)
+            ans = self._num_prompt(f'Select the {name}', len(options), optional=True)
             if ans is not None:
-                model = options[ans]
-                print(f"selected '{Fore.YELLOW}{model}{Fore.RESET}'")
-                return model
+                result = options[ans]
+                print(f"selected '{Fore.YELLOW}{result}{Fore.RESET}'")
+                return result
             print(f'selected {Fore.YELLOW}None{Fore.RESET}')
 
         # Otherwise, prompt the user
-        model = None
+        result = None
         if not self._skip_prompts:
-            model = self._open_prompt("Manually enter PCA model", optional=True)
-            print(f"entered '{Fore.YELLOW}{model}{Fore.RESET}'")
-        return model
-
-    def _pca_pn_prompt(self):
-        print('PCA part number...')
-
-        # Select from the pretable
-        if self._pretable and not self._skip_prompts:
-            options = []
-            for row in self._pretable:
-                for item in row:
-                    if item:
-                        options.append(item.lstrip("'"))
-            for i, option in enumerate(options):
-                print(f"{Fore.GREEN}{i}{Fore.RESET}: '{Fore.YELLOW}{option}{Fore.RESET}'")
-            ans = self._num_prompt('Select the PCA part number', len(options), optional=True)
-            if ans is not None:
-                pn = options[ans]
-                print(f"selected '{Fore.YELLOW}{pn}{Fore.RESET}'")
-                return pn
-            print(f'selected {Fore.YELLOW}None{Fore.RESET}')
-
-        # Otherwise, prompt the user
-        pn = None
-        if not self._skip_prompts:
-            pn = self._open_prompt("Manually enter the PCA part number", optional=True)
-            print(f"entered '{Fore.YELLOW}{pn}{Fore.RESET}'")
-        return pn
+            result = self._open_prompt(f'Manually enter {name}', optional=True)
+            print(f"entered '{Fore.YELLOW}{result}{Fore.RESET}'")
+        return result
 
     def _handle_row(self, row):
         pass
@@ -1016,11 +988,18 @@ class SMLGenerator(BOMGenerator):
                 })
 
     def _generate_typst_document(self):
-        # Get PCA model
-        pca_model = self._pca_model_prompt()
-
-        # Get PCA part number
-        pca_pn = self._pca_pn_prompt()
+        # Get PCA meta data
+        pn = self._pca_meta_prompt('PCA part number')
+        if pn is None:
+            pn = ''
+        model = self._pca_meta_prompt('PCA model')
+        if model is None:
+            model = ''
+        revision = self._pca_meta_prompt('PCA revision')
+        if revision is not None:
+            if model != '':
+                model += ' '
+            model += revision
 
         output_path = self._output_path
         if output_path is None:
@@ -1033,8 +1012,6 @@ class SMLGenerator(BOMGenerator):
             os.makedirs(dir, exist_ok=True)
         with open(output_path, 'w') as f:
             # Template
-            model = pca_model if pca_model else ''
-            pn = pca_pn if pca_pn else ''
             f.write(sml_template(output_path, datetime.now().strftime("%d %b %Y"), model, pn))
 
             # Create tables
