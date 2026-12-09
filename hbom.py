@@ -91,7 +91,16 @@ def hbom_template(path, datestr, columns, pre_header_num, refd_col, highlight_co
 
 #show table.cell.where(y: {}): strong
 
-/* Reference designator highlighting */
+/* Reference designator styling */
+
+#let refs(..refs) = {{
+  let labeled = for ref in refs.pos() {{
+    let ref_split = ref.split("@")
+    if ref_split.len() == 2 {{ ([#box(ref_split.at(0))#label(ref_split.at(1))],) }}
+    else {{ (box(ref),) }}
+  }}
+  if labeled != none {{ labeled.join(",") }}
+}}
 
 {}/* Content */
 
@@ -681,23 +690,23 @@ class HighlightedBOMGenerator(BOMGenerator):
         # Find package type: pth or smd
         pkgtype = self._determine_pkgtype(row)
 
-        # Build tagged reference designators list
+        # Build labeled reference designators list
         refds_list = sorted([item.strip() for item in refds.lstrip("'").split(',')])
         faces = self._determine_faces(refds_list) if pkgtype else [
             None for refd in refds_list]
-        tagged = []
+        labeled = []
         for refd, face in zip(refds_list, faces):
             if pkgtype and face:
-                tagged.append(f'#box[{refd}]<{pkgtype}{face}>')
-                print("tagged '{}' with {}".format(
+                labeled.append(f'{refd}@{pkgtype}{face}')
+                print("labeled '{}' with {}".format(
                     Fore.YELLOW + refd + Fore.RESET,
                     Fore.YELLOW + f'<{pkgtype}{face}>' + Fore.RESET))
             else:
-                tagged.append(f'#box[{refd}]')
-                print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is untagged")
+                labeled.append(f'{refd}')
+                print(f"'{Fore.YELLOW}{refd}{Fore.RESET}' is unlabeled")
 
         # replace the reference designators string
-        row[self._index['reference designator']] = ','.join(tagged)
+        row[self._index['reference designator']] = labeled
 
     def _generate_typst_document(self):
         output_path = self._output_path
@@ -719,18 +728,19 @@ class HighlightedBOMGenerator(BOMGenerator):
             for row in self._pretable:
                 f.write((2 * typ_indent - 1) * ' ')
                 for item in row:
-                    f.write(f' [{typstify(item)}],')
+                    f.write(f' "{item}",')
                 f.write('\n')
             f.write((2 * typ_indent - 1) * ' ')
             for item in self._header:
-                f.write(f' [{typstify(item)}],')
+                f.write(f' "{item}",')
             f.write('\n' + typ_indent * ' ' + '),\n')
             for row in self._table:
                 f.write((typ_indent - 1) * ' ')
                 for j, item in enumerate(row):
-                    if j != self._index['reference designator'] and type(item) is str:
-                        item = typstify(item)
-                    f.write(f' [{item}],')
+                    if j == self._index['reference designator']:
+                        f.write(' refs({}),'.format(','.join([f'"{refd}"' for refd in item])))
+                    else:
+                        f.write(f' "{item}",')  # everything else can be a string
                 f.write('\n')
             f.write(')\n')
 
