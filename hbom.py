@@ -57,7 +57,7 @@ def hbom_template(path, datestr, columns, pre_header_num, refd_col, highlight_co
         highlight_styling += f'#show <{tag}>: it => highlight(fill: {color}, it)\n\n'
     return '''// {}
 // Highlighted BOM generated using hbom
-// Created on {}
+// Generated on {}
 
 /* Document styling */
 
@@ -114,7 +114,7 @@ def hbom_template(path, datestr, columns, pre_header_num, refd_col, highlight_co
 def sml_template(path, datestr, pca_model, pca_pn):
     return '''// {}
 // Surface Mount Loading Table generated using hbom
-// Created on {}
+// Generated on {}
 
 /* Document styling */
 
