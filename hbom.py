@@ -570,19 +570,21 @@ class BOMGenerator:
                 with open(self._pick_path, 'r') as f:
                     look_for_mirror = False
                     for line in f:
-                        if re.search('\\bmirror\\b', line):
+                        if re.search('(\\s|,)(mirror|"mirror"|\'mirror\')(\\s|,)', line):
                             look_for_mirror = True
-                        if re.search('(^|\\s|,)' + re.escape(refd) + '(\\s|,)', line):
+                        pattern = '(^|\\s|,)({}|"{}"|\'{}\')(\\s|,)'.format(
+                            re.escape(refd), re.escape(refd), re.escape(refd))
+                        if re.search(pattern, line):
                             if look_for_mirror:
-                                if re.search('\\bm\\b', line):
+                                if re.search('(\\s|,)(m|"m"|\'m\')(\\s|,)', line):
                                     face = 'bot'
                                 else:
                                     face = 'top'
                                 break
-                            if re.search('\\btop', line, re.IGNORECASE):
+                            if re.search('(\\s|,|"|\')top', line, re.IGNORECASE):
                                 face = 'top'
                                 break
-                            if re.search('\\bbot', line, re.IGNORECASE):
+                            if re.search('(\\s|,|"|\')bot', line, re.IGNORECASE):
                                 face = 'bot'
                                 break
                 if face:
