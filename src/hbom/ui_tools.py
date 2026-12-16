@@ -5,13 +5,13 @@
 
 from colorama import Fore
 
-def colorize(s, mode=None):
+def color_as(s, mode=None):
     colormap = {
         'error': Fore.RED,
         'path': Fore.CYAN,
         'answer': Fore.GREEN,
         'value': Fore.YELLOW,
-        'stage': Fore.MAGENTA,
+        'special': Fore.MAGENTA,
     }
     if mode is None:
         return s
@@ -23,7 +23,7 @@ def bool_prompt(prompt, optional=False):
     while True:
         ans = input("{} {}{} ('q' to quit): ".format(
             prompt,
-            colorize('[y/n]', 'answer'),
+            color_as('[y/n]', 'answer'),
             " ('none' to skip)" if optional else ''))
         if ans.lower() in ['q', 'quit']:
             self._close()
@@ -33,13 +33,13 @@ def bool_prompt(prompt, optional=False):
             return True
         if ans.lower() in ['n', 'no']:
             return False
-        print(f"{colorize('invalid answer', 'error')} '{ans}'")
+        print(f"{color_as('invalid answer', 'error')} '{ans}'")
 
 def num_prompt(prompt, n, optional=False):
     while True:
         ans = input("{} {}{} ('q' to quit): ".format(
             prompt,
-            colorize(f'[0-{n - 1}]', 'answer'),
+            color_as(f'[0-{n - 1}]', 'answer'),
             " ('none' to skip)" if optional else ''))
         if ans.lower() in ['q', 'quit']:
             self._close()
@@ -51,14 +51,14 @@ def num_prompt(prompt, n, optional=False):
                 return ans_int
         except ValueError:
             pass
-        print(f"{colorize('invalid answer', 'error')} '{ans}'")
+        print(f"{color_as('invalid answer', 'error')} '{ans}'")
 
 def options_prompt(prompt, options, optional=False):
     options = [option.lower() for option in options]
     while True:
         ans = input("{} {}{} ('q' to quit): ".format(
             prompt,
-            colorize(options, 'answer'),
+            color_as(options, 'answer'),
             " ('none' to skip)" if optional else ''))
         if ans.lower() in ['q', 'quit']:
             self._close()
@@ -66,7 +66,7 @@ def options_prompt(prompt, options, optional=False):
             return None
         if ans.lower() in options:
             return ans.lower()
-        print(f"{colorize('invalid option', 'error')} '{ans}'")
+        print(f"{color_as('invalid option', 'error')} '{ans}'")
 
 def open_prompt(prompt, optional=False):
     ans = input("{}{} ('q' to quit): ".format(

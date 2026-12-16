@@ -5,7 +5,7 @@
 
 import json
 import os
-from hbom.ui_tools import colorize
+from hbom.ui_tools import color_as
 
 _path = os.path.expanduser('~/.hbom/settings.json')
 
@@ -44,7 +44,7 @@ def load_settings(path=_path):
 
     # Create a new settings file if it doesn't exist
     if not os.path.isfile(path):
-        print(f"creating new settings file '{colorize(path, 'path')}'")
+        print(f"creating new settings file '{color_as(path, 'path')}'")
         dir = os.path.dirname(path)
         if dir:
             os.makedirs(dir, exist_ok=True)
@@ -53,7 +53,7 @@ def load_settings(path=_path):
 
     # Otherwise, retrieve existing settings
     else:
-        print(f"loading settings from '{colorize(path, 'path')}'")
+        print(f"loading settings from '{color_as(path, 'path')}'")
         with open(path, 'r') as f:
             local_settings = json.load(f)
 

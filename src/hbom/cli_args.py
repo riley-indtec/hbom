@@ -31,6 +31,12 @@ def arg_parser():
         action='store_true',
         help='skip unrequired user prompts')
 
+    # Pick file tester
+    picktest_parser = subparsers.add_parser(
+        'picktest', help='check for pick and place file parsing errors')
+    picktest_parser.set_defaults(appid='picktest')
+    picktest_parser.add_argument('PICKFILE', help='pick and place file to test')
+
     # SML setup sheet generator
     sml_parser = subparsers.add_parser('sml', help='generate SML setup sheet')
     sml_parser.set_defaults(appid='sml')
