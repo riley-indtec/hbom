@@ -3,9 +3,13 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    pyproject-nix = {
+      url = "github:nix-community/pyproject.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, pyproject-nix, ... }:
   let
     supportedSystems = [
       "aarch64-darwin"
@@ -15,16 +19,22 @@
     ];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
     pkgsFor = forAllSystems (system: import nixpkgs { inherit system; });
+    project = pyproject-nix.lib.project.loadPyproject {
+      projectRoot = ./.;
+    };
   in {
     devShells = forAllSystems (system:
     let
       pkgs = pkgsFor.${system};
+      python = pkgs.python3;
     in {
-      default = pkgs.mkShell {
-        buildInputs = with pkgs; [
-          (python3.withPackages (python-pkgs: with python-pkgs; [
-            colorama
-          ]))
+      default = 
+      let
+        arg = project.renderers.withPackages { inherit python; };
+        pythonEnv = python.withPackages arg;
+      in pkgs.mkShell {
+        packages = with pkgs; [
+          pythonEnv
           typst
         ];
 
@@ -39,13 +49,12 @@
     packages = forAllSystems (system:
     let
       pkgs = pkgsFor.${system};
+      python = pkgs.python3;
     in rec {
-      hbom = pkgs.writers.writePython3Bin "hbom" {
-        libraries = with pkgs.python3Packages; [
-          colorama
-        ];
-        flakeIgnore = [ "E501" ];
-      } (builtins.readFile ./hbom.py);
+      hbom =
+      let
+        attrs = project.renderers.buildPythonPackage{ inherit python; };
+      in python.pkgs.buildPythonPackage (attrs);
 
       default = hbom;
     });

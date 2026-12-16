@@ -1,0 +1,14 @@
+[project]
+name = "hbom"
+version = "0.3"
+description = "A CLI document generator for printed circuit assemblies"
+readme = "README.md"
+authors = [
+    { name = "Riley Mann", email = "riley@indtec.net" }
+]
+dependencies = [
+    "colorama",
+]
+
+[project.scripts]
+hbom = "hbom.__main__:main"

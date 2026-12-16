@@ -1,6 +1,6 @@
 # hbom
 
-A PCA BOM table highlighter tool
+A CLI document generator for printed circuit assemblies
 
 ## Usage
 
